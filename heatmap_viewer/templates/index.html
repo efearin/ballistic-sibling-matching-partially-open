@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Heatmap &amp; Embedding Kümeleme İnceleyici</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+
+  <header>
+    <h1>Occlusion Heatmap &amp; Embedding Kümeleme İnceleyici</h1>
+    <div class="conf-badges" id="confBadges">Yükleniyor...</div>
+  </header>
+
+  <div class="main-layout">
+    <!-- SOL PANEL: FİLTRELER (RANK + CROWDN + AROUNDMEAN) VE SCROLL'LU TABLO -->
+    <aside class="left-panel">
+      <div class="filters-box">
+
+        <!-- 1. RANK HİSTOGRAMI + DUAL-POINT SLIDER -->
+        <div class="control-card">
+          <div class="control-header">
+            <span class="control-title">Rank Dağılımı ve Aralığı</span>
+            <span class="control-val" id="rankRangeLabel">1 — 1</span>
+          </div>
+
+          <div class="hist-row">
+            <div class="hist-canvas-box">
+              <canvas id="rankHistCanvas" class="hist-canvas" width="350" height="84"></canvas>
+            </div>
+            <div class="hist-side-stats">
+              <div class="hist-pct" id="rankHistPctLabel">—</div>
+              <div class="hist-sub" id="rankHistCountLabel">kapsam</div>
+            </div>
+          </div>
+
+          <div class="slider-align-pad">
+            <div class="dual-slider-wrap" id="rankSliderWrap">
+              <div class="dual-track-bg"></div>
+              <div class="dual-track-active" id="rankTrackActive"></div>
+              <input type="range" id="rankMin" min="1" max="10" step="1" value="1" />
+              <input type="range" id="rankMax" min="1" max="10" step="1" value="10" />
+            </div>
+          </div>
+
+          <div class="hist-legend">
+            <span><i class="legend-dot" style="background: var(--green);"></i>rank: <b id="legRk">—</b></span>
+            <span><i class="legend-dot" style="background: var(--orange);"></i>reverserank: <b id="legRevRk">—</b></span>
+          </div>
+
+          <div class="checkbox-row">
+            <label>
+              <input type="checkbox" id="reverseRankHold" />
+              <span>reverserankhold (reverserank de aralıkta olsun)</span>
+            </label>
+          </div>
+          <div class="limit-note" id="rankConfNote"></div>
+        </div>
+
+        <!-- 2. CROWDN SLIDER -->
+        <div class="control-card compact-card">
+          <div class="control-header">
+            <span class="control-title">crowdn (Komşu Sayısı)</span>
+            <span class="control-val" id="crowdnLabel">0</span>
+          </div>
+          <input type="range" class="single-slider" id="crowdnSlider" min="0" max="5" step="1" value="0" />
+          <div class="limit-note">0 seçilirse aroundmean filtresi devre dışı kalır ve tüm kayıtlar dahil edilir.</div>
+        </div>
+
+        <!-- 3. AROUNDMEAN HİSTOGRAMI + DUAL-POINT SLIDER -->
+        <div class="control-card">
+          <div class="control-header">
+            <span class="control-title">aroundmean Dağılımı ve Aralığı</span>
+            <span class="control-val" id="meanRangeLabel">Devre dışı</span>
+          </div>
+
+          <div class="hist-row">
+            <div class="hist-canvas-box">
+              <canvas id="meanHistCanvas" class="hist-canvas" width="350" height="84"></canvas>
+            </div>
+            <div class="hist-side-stats">
+              <div class="hist-pct" id="histPctLabel">—</div>
+              <div class="hist-sub" id="histCountLabel">kapsam</div>
+            </div>
+          </div>
+
+          <div class="slider-align-pad">
+            <div class="dual-slider-wrap disabled" id="meanSliderWrap">
+              <div class="dual-track-bg"></div>
+              <div class="dual-track-active" id="meanTrackActive"></div>
+              <input type="range" id="meanMin" min="0" max="1" step="0.0001" value="0" />
+              <input type="range" id="meanMax" min="0" max="1" step="0.0001" value="1" />
+            </div>
+          </div>
+
+          <div class="hist-legend">
+            <span><i class="legend-dot" style="background: var(--green);"></i>aroundmean: <b id="legAm">—</b></span>
+            <span><i class="legend-dot" style="background: var(--orange);"></i>reversearoundmean: <b id="legRam">—</b></span>
+          </div>
+
+          <div class="checkbox-row">
+            <label>
+              <input type="checkbox" id="reverseMeanHold" disabled />
+              <span>reversearoundmeanhold (reverse de aralıkta olsun)</span>
+            </label>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- FİLTRELENMİŞ VE SIRALANABİLİR SCROLL'LU TABLO -->
+      <div class="table-header-bar">
+        <span>Filtrelenen Eşleşmeler</span>
+        <span id="rowCountBadge" class="row-count-badge">0 / 0</span>
+      </div>
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th class="col-id sortable" data-sort="caseid">caseid<span class="sort-arrow">⇅</span></th>
+              <th class="col-id sortable" data-sort="sister">sister<span class="sort-arrow">⇅</span></th>
+              <th class="col-rk sortable" data-sort="rank" title="rank">rk<span class="sort-arrow">⇅</span></th>
+              <th class="col-rk sortable" data-sort="reverserank" title="reverserank">rev<span class="sort-arrow">⇅</span></th>
+              <th class="col-mn sortable" data-sort="aroundmean" title="aroundmean">mean<span class="sort-arrow">⇅</span></th>
+              <th class="col-mn sortable" data-sort="reversearoundmean" title="reversearoundmean">rev_m<span class="sort-arrow">⇅</span></th>
+            </tr>
+          </thead>
+          <tbody id="dfTableBody"></tbody>
+        </table>
+      </div>
+    </aside>
+
+    <!-- SAĞ PANEL: İKİ KOLON (ÜSTTE GÖRSEL+HEATMAP, ALTTA ZOOM'LU EMBEDDING KÜMELEME) -->
+    <main class="right-panel">
+      <div class="viewers-grid">
+
+        <!-- SOL KOLON: CASEID -->
+        <div class="pair-column">
+          <section class="viewer-card">
+            <div class="viewer-top">
+              <div class="viewer-title">caseid: <span id="titleCaseid">Seçim bekleniyor...</span></div>
+              <div class="zoom-controls">
+                <span class="zoom-pill" id="zoomLabel1">100%</span>
+                <button class="btn-mini" id="resetZoom1">Sıfırla</button>
+              </div>
+            </div>
+            <div class="viewport" id="viewport1">
+              <div class="empty-placeholder" id="empty1">Sol tablodan bir satıra tıklayın.<br/>(Tekerlek: Zoom, Sürükle: Kaydır, Üzerine Gel: Yamayı Seç)</div>
+              <div class="stage" id="stage1" style="display:none;">
+                <img id="baseImg1" alt="caseid" />
+                <img id="hmImg1" class="hm-overlay" alt="caseid heatmap" />
+                <div id="patchBox1" class="patch-highlight-box" style="display:none;"></div>
+              </div>
+            </div>
+            <div class="viewer-footer">
+              <span id="hmStatus1" class="ellipsis">Heatmap: —</span>
+              <div class="colorbar-wrap">
+                <span id="hmMin1">-</span>
+                <div class="colorbar"></div>
+                <span id="hmMax1">+</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- CASEID EMBEDDING KÜMELEME ANALİZİ (ZOOM & PAN DESTEKLİ) -->
+          <section class="embed-card">
+            <div class="embed-top">
+              <span class="embed-title">caseid Embedding Uzayı (2D PCA)</span>
+              <div class="zoom-controls">
+                <span class="embed-var" id="embVar1">—</span>
+                <span class="zoom-pill" id="embZoomLabel1">100%</span>
+                <button class="btn-mini" id="embResetZoom1">Sıfırla</button>
+              </div>
+            </div>
+            <div class="swap-warn" id="swapWarn1" style="display:none;">
+              Uyarı: Patch embedding'leri karşı görsele (hold) daha yakın! PATCH_EMB_FIRST_ID_IS_HOLD ayarını kontrol et.
+            </div>
+            <div class="embed-canvas-wrap">
+              <canvas id="embCanvas1" class="embed-canvas" width="480" height="205"></canvas>
+              <div id="embTooltip1" class="embed-tooltip" style="display:none;"></div>
+            </div>
+            <div class="metrics-strip" id="embMetrics1">
+              <div class="metric-box"><span class="m-lbl">Yön Tutarlılığı</span><span class="m-val">—</span></div>
+              <div class="metric-box"><span class="m-lbl">Küme Sıkılığı</span><span class="m-val">—</span></div>
+              <div class="metric-box"><span class="m-lbl">Top / Diğer Yay.</span><span class="m-val">—</span></div>
+              <div class="metric-box"><span class="m-lbl">Merkez En Yakın</span><span class="m-val">—</span></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- SAĞ KOLON: SISTER -->
+        <div class="pair-column">
+          <section class="viewer-card">
+            <div class="viewer-top">
+              <div class="viewer-title">sister: <span id="titleSister">Seçim bekleniyor...</span></div>
+              <div class="zoom-controls">
+                <span class="zoom-pill" id="zoomLabel2">100%</span>
+                <button class="btn-mini" id="resetZoom2">Sıfırla</button>
+              </div>
+            </div>
+            <div class="viewport" id="viewport2">
+              <div class="empty-placeholder" id="empty2">Sol tablodan bir satıra tıklayın.<br/>(Tekerlek: Zoom, Sürükle: Kaydır, Üzerine Gel: Yamayı Seç)</div>
+              <div class="stage" id="stage2" style="display:none;">
+                <img id="baseImg2" alt="sister" />
+                <img id="hmImg2" class="hm-overlay" alt="sister heatmap" />
+                <div id="patchBox2" class="patch-highlight-box" style="display:none;"></div>
+              </div>
+            </div>
+            <div class="viewer-footer">
+              <span id="hmStatus2" class="ellipsis">Heatmap: —</span>
+              <div class="colorbar-wrap">
+                <span id="hmMin2">-</span>
+                <div class="colorbar"></div>
+                <span id="hmMax2">+</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- SISTER EMBEDDING KÜMELEME ANALİZİ (ZOOM & PAN DESTEKLİ) -->
+          <section class="embed-card">
+            <div class="embed-top">
+              <span class="embed-title">sister Embedding Uzayı (2D PCA)</span>
+              <div class="zoom-controls">
+                <span class="embed-var" id="embVar2">—</span>
+                <span class="zoom-pill" id="embZoomLabel2">100%</span>
+                <button class="btn-mini" id="embResetZoom2">Sıfırla</button>
+              </div>
+            </div>
+            <div class="swap-warn" id="swapWarn2" style="display:none;">
+              Uyarı: Patch embedding'leri karşı görsele (hold) daha yakın! PATCH_EMB_FIRST_ID_IS_HOLD ayarını kontrol et.
+            </div>
+            <div class="embed-canvas-wrap">
+              <canvas id="embCanvas2" class="embed-canvas" width="480" height="205"></canvas>
+              <div id="embTooltip2" class="embed-tooltip" style="display:none;"></div>
+            </div>
+            <div class="metrics-strip" id="embMetrics2">
+              <div class="metric-box"><span class="m-lbl">Yön Tutarlılığı</span><span class="m-val">—</span></div>
+              <div class="metric-box"><span class="m-lbl">Küme Sıkılığı</span><span class="m-val">—</span></div>
+              <div class="metric-box"><span class="m-lbl">Top / Diğer Yay.</span><span class="m-val">—</span></div>
+              <div class="metric-box"><span class="m-lbl">Merkez En Yakın</span><span class="m-val">—</span></div>
+            </div>
+          </section>
+        </div>
+
+      </div>
+
+      <!-- ALT KONTROL ÇUBUĞU -->
+      <div class="bottom-controls-bar">
+        <div class="ctrl-group grow">
+          <label for="alphaSlider">Alpha</label>
+          <input type="range" class="single-slider" id="alphaSlider" min="0" max="1" step="0.01" value="0.65" />
+          <span class="ctrl-num" id="alphaValLabel">0.65</span>
+        </div>
+
+        <div class="ctrl-divider"></div>
+
+        <div class="ctrl-group">
+          <label for="topKSlider" title="En pozitif dist_diff'e sahip kaç kritik patch küme analizine alınsın">Kritik Top-K</label>
+          <input type="range" class="single-slider short-slider" id="topKSlider" min="2" max="50" step="1" value="10" />
+          <span class="ctrl-num" id="topKValLabel">10</span>
+        </div>
+
+        <div class="ctrl-divider"></div>
+
+        <label class="toggle-lbl">
+          <input type="checkbox" id="showGlobalToggle" />
+          <span>Tüm dataseti göster (Global)</span>
+        </label>
+
+        <div class="scatter-legend-inline">
+          <span><b style="color:#facc15;">★</b> Orijinal</span>
+          <span><b style="color:#22c55e;">◆</b> Hold</span>
+          <span><b style="color:#f97316;">▲</b> Around</span>
+          <span><b style="color:#38bdf8;">⊕</b> Kritik Merkez</span>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

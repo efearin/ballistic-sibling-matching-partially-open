@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Breech Face & Firing Pin Keypoint Marker</title>
+    <style>
+        :root { --bg: #121214; --surface: #1e1e24; --border: #2e2e38; --text: #e1e1e6; }
+        body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; height: 100vh; overflow: hidden; user-select: none; }
+
+        /* Ultra İnce Header */
+        header { padding: 5px 16px; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; min-height: 28px; }
+
+        #workspace { flex: 1; display: flex; gap: 8px; padding: 6px 10px; box-sizing: border-box; min-height: 0; }
+        .panel { flex: 1; display: flex; flex-direction: column; height: 100%; gap: 3px; min-width: 0; }
+        .viewport { flex: 1; height: 100%; border: 1px solid var(--border); border-radius: 4px; position: relative; background: #000; overflow: hidden; cursor: crosshair; }
+        canvas { width: 100%; height: 100%; display: block; }
+
+        /* Ultra İnce Kovan ID Şeritleri */
+        .pane-title {
+            background: #16161a;
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            text-align: center;
+            font-size: 10.5px;
+            font-family: monospace;
+            color: #8b949e;
+            padding: 1px 6px;
+            margin: 0;
+            line-height: 15px;
+            height: 17px;
+            box-sizing: border-box;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* Ultra İnce Kontrol Şeritleri (Sol ve Sağ Yükseklikleri Eşit: 22px) */
+        .toolbar-box {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            background: var(--surface);
+            padding: 1px 8px;
+            border-radius: 3px;
+            border: 1px solid var(--border);
+            font-size: 10px;
+            height: 22px;
+            box-sizing: border-box;
+        }
+        .toolbar-box span { font-size: 10px; }
+        .btn-rot { background: #2d3139; color: #c9d1d9; border: 1px solid var(--border); padding: 0 4px; font-size: 9.5px; font-weight: bold; border-radius: 2px; cursor: pointer; height: 16px; line-height: 14px; }
+        .btn-rot:hover { background: #383e4a; color: #fff; }
+        .btn-rot-reset { color: #f85149; }
+        .slider-ctrl { cursor: pointer; flex: 1; height: 3px; margin: 0; }
+        .slider-label { min-width: 75px; text-align: right; font-size: 9.5px; font-weight: 600; white-space: nowrap; }
+        .rot-val { font-family: monospace; font-size: 10px; font-weight: bold; min-width: 38px; text-align: right; color: #58a6ff; }
+
+        /* Ultra İnce Footer */
+        footer { padding: 4px 16px; background: var(--surface); border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 38px; }
+        button.action-btn { padding: 5px 12px; font-size: 11px; font-weight: 600; border-radius: 4px; border: none; cursor: pointer; transition: 0.15s; white-space: nowrap; height: 26px; }
+        .btn-clear { background: #33333e; color: #fff; }
+        .btn-clear:hover { background: #444452; }
+        .btn-prev { background: #21262d; color: #c9d1d9; border: 1px solid var(--border); }
+        .btn-prev:hover { background: #30363d; color: #fff; }
+        .btn-next { background: #238636; color: #fff; }
+        .btn-next:hover { background: #2ea043; }
+        .badge { background: #2d3139; padding: 1px 4px; border-radius: 2px; font-size: 10px; }
+
+        /* Ekran Kilidi Örtüsü */
+        #loading-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(18, 18, 20, 0.78);
+            z-index: 1000;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            backdrop-filter: blur(2px);
+            cursor: wait;
+        }
+
+        #completion-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); align-items: center; justify-content: center; flex-direction: column; z-index: 99; }
+    </style>
+</head>
+<body>
+    <!-- Ekran Kilidi Örtüsü -->
+    <div id="loading-overlay">
+        <div id="loading-text" style="font-size: 13px; font-weight: bold; color: #58a6ff; margin-bottom: 3px;">
+            Yükleniyor...
+        </div>
+        <div style="font-size: 10.5px; color: #8b949e;">Lütfen bekleyin</div>
+    </div>
+
+    <!-- Tamamlandı Modalı -->
+    <div id="completion-modal">
+        <h2>🎉 Tüm Kovan Çiftleri Tamamlandı!</h2>
+        <p style="color: #aaa;">Tüm işaretlemeler başarıyla kaydedildi.</p>
+    </div>
+
+    <header>
+        <div id="progress" style="font-weight: bold; font-size: 11.5px;">Yükleniyor...</div>
+        <div style="color: #8b949e; font-size: 11px;">
+            <span class="badge">Sol Tık</span> Eşleşme Noktası &nbsp;|&nbsp;
+            <span class="badge">Sağ Tık</span> Nokta Sil &nbsp;|&nbsp;
+            <span class="badge">Orta Tık / Ctrl+Sürükle</span> Pan &nbsp;|&nbsp;
+            <span class="badge">Tekerlek</span> Zoom &nbsp;|&nbsp;
+            <span class="badge">Alt+Tekerlek</span> Sağ Açı
+        </div>
+    </header>
+
+    <div id="workspace">
+        <!-- Sol Panel -->
+        <div class="panel">
+            <div id="title_left" class="pane-title">Sol: Yükleniyor...</div>
+            <div class="viewport"><canvas id="c_left"></canvas></div>
+
+            <!-- Sol Panel Alt Barı: Çift Zorluğu (Sağ Açı Barı ile Dikey Eşitlik Sağlar) -->
+            <div class="toolbar-box">
+                <span style="color: #8b949e; font-weight: bold;">Çift Zorluğu:</span>
+                <input type="range" id="pair_difficulty" class="slider-ctrl" min="1" max="5" value="3" step="1" style="accent-color: #ff9800;" oninput="updateDifficultyLabel(this.value)">
+                <span id="diff_label" class="slider-label" style="color: #ffb74d;">3 - Orta</span>
+            </div>
+        </div>
+
+        <!-- Sağ Panel -->
+        <div class="panel">
+            <div id="title_right" class="pane-title">Sağ: Yükleniyor...</div>
+            <div class="viewport"><canvas id="c_right"></canvas></div>
+
+            <!-- Sağ Panel Alt Barı: Hassas Döndürme -->
+            <div class="toolbar-box">
+                <span style="color: #8b949e; font-weight: bold;">Açı:</span>
+                <button type="button" class="btn-rot" onclick="stepRotation(-1)">-1°</button>
+                <button type="button" class="btn-rot" onclick="stepRotation(-0.1)">-0.1°</button>
+                <input type="range" id="rot_slider" class="slider-ctrl" style="accent-color: #58a6ff;" min="-180" max="180" step="0.1" value="0" oninput="setRotation(parseFloat(this.value))">
+                <button type="button" class="btn-rot" onclick="stepRotation(0.1)">+0.1°</button>
+                <button type="button" class="btn-rot" onclick="stepRotation(1)">+1°</button>
+                <button type="button" class="btn-rot btn-rot-reset" onclick="setRotation(0)">0°</button>
+                <span id="rot_val" class="rot-val">0.0°</span>
+            </div>
+        </div>
+    </div>
+
+    <footer>
+        <button class="action-btn btn-clear" onclick="clearPoints()">Temizle</button>
+        <button class="action-btn btn-prev" onclick="goToPrevious()">⬅ Önceki</button>
+
+        <div style="flex: 1;">
+            <textarea
+                id="pair_note"
+                rows="1"
+                placeholder="Analist Notu (Opsiyonel: örn. iğne izi derinliği zayıf, paralaks var...)"
+                style="width: 100%; box-sizing: border-box; background: #121214; color: #fff; border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; font-family: inherit; font-size: 10.5px; resize: none; outline: none; height: 24px; line-height: 16px;"
+            ></textarea>
+        </div>
+
+        <button class="action-btn btn-next" onclick="saveAndNext()">Kaydet ve Sıradakine Geç ➔</button>
+    </footer>
+
+<script>
+const PALETTE = [
+    "#D50000", "#FF6D00", "#FFD600", "#64DD17", "#00C853",
+    "#00B0FF", "#2979FF", "#651FFF", "#880E4F", "#455A64"
+];
+
+const DIFFICULTY_MAP = {
+    "1": { text: "1 - Çok Kolay", color: "#00C853" },
+    "2": { text: "2 - Kolay", color: "#64DD17" },
+    "3": { text: "3 - Orta", color: "#FFD600" },
+    "4": { text: "4 - Zor", color: "#FF6D00" },
+    "5": { text: "5 - Çok Zor", color: "#D50000" }
+};
+
+let activePair = null;
+let isSaving = false;
+
+function showLoading(msg = "Lütfen bekleyin...") {
+    document.getElementById('loading-text').innerText = msg;
+    document.getElementById('loading-overlay').style.display = 'flex';
+}
+
+function hideLoading() {
+    document.getElementById('loading-overlay').style.display = 'none';
+}
+
+function updateDifficultyLabel(val) {
+    const item = DIFFICULTY_MAP[val];
+    const lbl = document.getElementById('diff_label');
+    lbl.innerText = item.text;
+    lbl.style.color = item.color;
+    document.getElementById('pair_difficulty').style.accentColor = item.color;
+}
+
+class CanvasViewer {
+    constructor(canvasId, isRight = false) {
+        this.canvas = document.getElementById(canvasId);
+        this.ctx = this.canvas.getContext('2d');
+        this.img = new Image();
+        this.isRight = isRight;
+
+        this.points = [];
+        this.scores = [];
+        this.rotation = 0.0;
+
+        this.scale = 1.0;
+        this.panX = 0;
+        this.panY = 0;
+        this.isPanning = false;
+        this.panStart = { x: 0, y: 0 };
+
+        this.isDraggingScore = false;
+        this.dragStartY = 0;
+        this.activePointIdx = -1;
+
+        this.bindEvents();
+    }
+
+    load(src) {
+        this.points = [];
+        this.scores = [];
+
+        return new Promise((resolve) => {
+            this.img.onload = () => {
+                this.resize();
+                this.fitCenter();
+                this.render();
+                resolve();
+            };
+            this.img.onerror = () => resolve();
+            this.img.src = src;
+        });
+    }
+
+    resize() {
+        this.canvas.width = this.canvas.parentElement.clientWidth;
+        this.canvas.height = this.canvas.parentElement.clientHeight;
+    }
+
+    fitCenter() {
+        const hRatio = this.canvas.width / this.img.width;
+        const vRatio = this.canvas.height / this.img.height;
+        this.scale = Math.min(hRatio, vRatio) * 0.95;
+        this.panX = (this.canvas.width - this.img.width * this.scale) / 2;
+        this.panY = (this.canvas.height - this.img.height * this.scale) / 2;
+    }
+
+    toOriginalPixels(clientX, clientY) {
+        const rect = this.canvas.getBoundingClientRect();
+        const canvasX = (clientX - rect.left) * (this.canvas.width / rect.width);
+        const canvasY = (clientY - rect.top) * (this.canvas.height / rect.height);
+
+        const xs = (canvasX - this.panX) / this.scale;
+        const ys = (canvasY - this.panY) / this.scale;
+
+        if (this.isRight && this.rotation !== 0) {
+            const cx = this.img.width / 2;
+            const cy = this.img.height / 2;
+            const rad = -this.rotation * Math.PI / 180.0;
+            const cos = Math.cos(rad);
+            const sin = Math.sin(rad);
+            const dx = xs - cx;
+            const dy = ys - cy;
+            return [Math.round(cy + (dx * sin + dy * cos)), Math.round(cx + (dx * cos - dy * sin))];
+        }
+
+        return [Math.round(ys), Math.round(xs)];
+    }
+
+    render() {
+        this.ctx.save();
+        this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        this.ctx.translate(this.panX, this.panY);
+        this.ctx.scale(this.scale, this.scale);
+
+        if (this.isRight && this.rotation !== 0) {
+            const cx = this.img.width / 2;
+            const cy = this.img.height / 2;
+            this.ctx.translate(cx, cy);
+            this.ctx.rotate(this.rotation * Math.PI / 180.0);
+            this.ctx.translate(-cx, -cy);
+        }
+
+        if (this.img.complete) {
+            this.ctx.drawImage(this.img, 0, 0);
+        }
+
+        this.points.forEach((pt, idx) => {
+            const [oy, ox] = pt;
+            const radius = 8.5 / this.scale;
+            const color = PALETTE[idx % PALETTE.length];
+
+            this.ctx.save();
+            this.ctx.translate(ox, oy);
+            if (this.isRight && this.rotation !== 0) {
+                this.ctx.rotate(-this.rotation * Math.PI / 180.0);
+            }
+
+            this.ctx.beginPath();
+            this.ctx.arc(0, 0, radius, 0, Math.PI * 2);
+            this.ctx.fillStyle = color;
+            this.ctx.fill();
+            this.ctx.lineWidth = 1.6 / this.scale;
+            this.ctx.strokeStyle = '#000000';
+            this.ctx.stroke();
+
+            this.ctx.fillStyle = '#ffffff';
+            this.ctx.font = `bold ${9.5 / this.scale}px Arial`;
+            this.ctx.textAlign = 'center';
+            this.ctx.textBaseline = 'middle';
+            this.ctx.fillText(idx + 1, 0, 0);
+
+            if (this.isRight && this.scores[idx] !== undefined) {
+                const score = this.scores[idx];
+                const scoreColor = score >= 80 ? '#00C853' : (score >= 50 ? '#FFD600' : '#D50000');
+
+                this.ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+                const bw = 30 / this.scale;
+                const bh = 11 / this.scale;
+                this.ctx.fillRect(-bw/2, 11 / this.scale, bw, bh);
+
+                this.ctx.fillStyle = scoreColor;
+                this.ctx.font = `bold ${8.0 / this.scale}px Arial`;
+                this.ctx.fillText(`%${score}`, 0, 16.5 / this.scale);
+            }
+
+            if (this.isRight && this.isDraggingScore && this.activePointIdx === idx) {
+                const score = this.scores[idx];
+                const barW = 46 / this.scale;
+                const barH = 5 / this.scale;
+                const hudY = -18 / this.scale;
+
+                this.ctx.fillStyle = 'rgba(18, 18, 20, 0.95)';
+                this.ctx.fillRect(-barW/2 - 3/this.scale, hudY - 13/this.scale, barW + 6/this.scale, 21/this.scale);
+
+                this.ctx.fillStyle = '#fff';
+                this.ctx.font = `bold ${8.5 / this.scale}px Arial`;
+                this.ctx.fillText(`Güç: %${score}`, 0, hudY - 4.5/this.scale);
+
+                this.ctx.strokeStyle = '#555';
+                this.ctx.lineWidth = 1 / this.scale;
+                this.ctx.strokeRect(-barW/2, hudY + 1/this.scale, barW, barH);
+
+                const scoreColor = score >= 80 ? '#00C853' : (score >= 50 ? '#FFD600' : '#D50000');
+                this.ctx.fillStyle = scoreColor;
+                this.ctx.fillRect(-barW/2, hudY + 1/this.scale, (barW * (score / 100)), barH);
+            }
+
+            this.ctx.restore();
+        });
+
+        this.ctx.restore();
+    }
+
+    bindEvents() {
+        this.canvas.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            if (this.isRight && e.altKey) {
+                const step = e.shiftKey ? 0.1 : 0.5;
+                setRotation(this.rotation + (e.deltaY < 0 ? step : -step));
+                return;
+            }
+
+            const factor = e.deltaY < 0 ? 1.2 : 0.83;
+            const rect = this.canvas.getBoundingClientRect();
+            const mouseX = (e.clientX - rect.left) * (this.canvas.width / rect.width);
+            const mouseY = (e.clientY - rect.top) * (this.canvas.height / rect.height);
+
+            this.panX = mouseX - (mouseX - this.panX) * factor;
+            this.panY = mouseY - (mouseY - this.panY) * factor;
+            this.scale *= factor;
+            this.render();
+        });
+
+        this.canvas.addEventListener('mousedown', (e) => {
+            // Pan: Orta Tık veya Ctrl + Sol Tık
+            if (e.button === 1 || (e.button === 0 && e.ctrlKey)) {
+                this.isPanning = true;
+                this.panStart = { x: e.clientX - this.panX, y: e.clientY - this.panY };
+                return;
+            }
+
+            // Standart Nokta Ekleme
+            if (e.button === 0) {
+                if (this.points.length >= 10) return;
+                const [oy, ox] = this.toOriginalPixels(e.clientX, e.clientY);
+                if (ox >= 0 && ox < this.img.width && oy >= 0 && oy < this.img.height) {
+                    this.points.push([oy, ox]);
+                    if (this.isRight) {
+                        this.scores.push(100);
+                        this.activePointIdx = this.points.length - 1;
+                        this.isDraggingScore = true;
+                        this.dragStartY = e.clientY;
+                    }
+                    this.render();
+                }
+            } else if (e.button === 2) {
+                // Standart Nokta Silme
+                if (this.points.length > 0) {
+                    this.points.pop();
+                    if (this.isRight) this.scores.pop();
+                    this.render();
+                }
+            }
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (this.isPanning) {
+                this.panX = e.clientX - this.panStart.x;
+                this.panY = e.clientY - this.panStart.y;
+                this.render();
+            } else if (this.isRight && this.isDraggingScore && this.activePointIdx >= 0) {
+                const deltaY = this.dragStartY - e.clientY;
+                let newScore = 100 + Math.round(deltaY * (100 / 120));
+                newScore = Math.max(10, Math.min(100, newScore));
+                newScore = Math.round(newScore / 5) * 5;
+                this.scores[this.activePointIdx] = newScore;
+                this.render();
+            }
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            if (e.button === 1 || (e.button === 0 && e.ctrlKey)) this.isPanning = false;
+            if (this.isRight && this.isDraggingScore) {
+                this.isDraggingScore = false;
+                this.activePointIdx = -1;
+                this.render();
+            }
+        });
+
+        this.canvas.addEventListener('contextmenu', e => e.preventDefault());
+    }
+}
+
+const leftViewer = new CanvasViewer('c_left', false);
+const rightViewer = new CanvasViewer('c_right', true);
+
+window.addEventListener('resize', () => {
+    leftViewer.resize(); leftViewer.render();
+    rightViewer.resize(); rightViewer.render();
+});
+
+function setRotation(deg) {
+    deg = Math.max(-180, Math.min(180, deg));
+    deg = Math.round(deg * 10) / 10;
+    rightViewer.rotation = deg;
+    document.getElementById('rot_slider').value = deg;
+    document.getElementById('rot_val').innerText = (deg >= 0 ? "+" : "") + deg.toFixed(1) + "°";
+    rightViewer.render();
+}
+
+function stepRotation(delta) {
+    setRotation(rightViewer.rotation + delta);
+}
+
+async function fetchPair() {
+    try {
+        const res = await fetch('/api/pair');
+        const data = await res.json();
+        if (data.finished) {
+            document.getElementById('completion-modal').style.display = 'flex';
+            return;
+        }
+        activePair = data;
+        document.getElementById('progress').innerText =
+            `İlerleme: ${data.completed_count} / ${data.total} — Aktif Çift: [${data.pair_id}]`;
+        document.getElementById('pair_note').value = "";
+
+        document.getElementById('pair_difficulty').value = 3;
+        updateDifficultyLabel(3);
+
+        setRotation(0);
+
+        const titleLeft = document.getElementById('title_left');
+        const titleRight = document.getElementById('title_right');
+        if (titleLeft) titleLeft.innerText = "Sol: " + data.id_left;
+        if (titleRight) titleRight.innerText = "Sağ: " + data.id_right;
+
+        await Promise.all([
+            leftViewer.load(data.img_left),
+            rightViewer.load(data.img_right)
+        ]);
+    } catch (err) {
+        console.error("fetchPair Hatası:", err);
+    }
+}
+
+function clearPoints() {
+    leftViewer.points = [];
+    leftViewer.render();
+
+    rightViewer.points = [];
+    rightViewer.scores = [];
+    rightViewer.render();
+}
+
+async function saveAndNext() {
+    if (isSaving || !activePair || activePair.pair_id === undefined) return;
+
+    isSaving = true;
+    showLoading("Kaydediliyor ve Sıradaki Kovan Yükleniyor...");
+
+    const noteText = document.getElementById('pair_note').value.trim();
+    const diffValue = parseInt(document.getElementById('pair_difficulty').value, 10);
+
+    try {
+        const res = await fetch('/api/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                pair_id: activePair.pair_id,
+                keypoints_left: leftViewer.points,
+                keypoints_right: rightViewer.points,
+                match_scores: rightViewer.scores,
+                rotation_right: rightViewer.rotation,
+                difficulty: diffValue,
+                note: noteText
+            })
+        });
+
+        if (!res.ok) {
+            const err = await res.json();
+            alert("Kayıt Hatası: " + JSON.stringify(err.detail));
+            return;
+        }
+
+        await fetchPair();
+    } catch (e) {
+        console.error("Kayıt hatası:", e);
+        alert("Bağlantı hatası oluştu!");
+    } finally {
+        hideLoading();
+        isSaving = false;
+    }
+}
+
+async function goToPrevious() {
+    if (isSaving || !activePair || activePair.pair_id === undefined) return;
+
+    isSaving = true;
+    showLoading("Önceki Kovan Yükleniyor...");
+
+    try {
+        // Backend'in beklediği POST /api/prev ve body yapısı
+        const res = await fetch('/api/prev', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pair_id: activePair.pair_id })
+        });
+
+        if (!res.ok) {
+            const err = await res.json();
+            alert("Önceki kovan alınamadı: " + (err.detail || res.statusText));
+            return;
+        }
+
+        const data = await res.json();
+
+        if (data.first_item) {
+            alert("Zaten ilk kovan çiftindesiniz!");
+            return;
+        }
+
+        activePair = data;
+        document.getElementById('progress').innerText =
+            `İlerleme: ${data.completed_count} / ${data.total} — Aktif Çift: [${data.pair_id}]`;
+
+        const titleLeft = document.getElementById('title_left');
+        const titleRight = document.getElementById('title_right');
+        if (titleLeft) titleLeft.innerText = "Sol: " + data.id_left;
+        if (titleRight) titleRight.innerText = "Sağ: " + data.id_right;
+
+        // Her iki görsel inene kadar bekle
+        await Promise.all([
+            leftViewer.load(data.img_left),
+            rightViewer.load(data.img_right)
+        ]);
+
+        // Varsa önceden kaydedilmiş verileri geri doldur, yoksa temiz başla
+        leftViewer.points = data.keypoints_left || [];
+        rightViewer.points = data.keypoints_right || [];
+        rightViewer.scores = data.match_scores || [];
+
+        setRotation(data.rotation_right || 0.0);
+
+        const diff = data.difficulty || 3;
+        document.getElementById('pair_difficulty').value = diff;
+        updateDifficultyLabel(diff);
+
+        document.getElementById('pair_note').value = data.note || "";
+
+        leftViewer.render();
+        rightViewer.render();
+    } catch (err) {
+        console.error("Öncekine geçiş hatası:", err);
+        alert("Önceki kovan yüklenirken hata oluştu!");
+    } finally {
+        hideLoading();
+        isSaving = false;
+    }
+}
+
+fetchPair();
+</script>
+</body>
+</html>

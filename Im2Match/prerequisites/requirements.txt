@@ -1,0 +1,12 @@
+conda==4.3.16
+matplotlib==3.8.4
+mistune==2.0.4
+networkx==3.2.1
+numpy==2.1.2
+opencv_python==4.10.0.84
+pandas==2.2.3
+Pillow==10.4.0
+Requests==2.32.3
+scipy==1.14.1
+skimage==0.0
+torch==2.4.1+cu118

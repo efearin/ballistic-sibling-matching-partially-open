@@ -1,0 +1,28 @@
+name: Build Windows Exe
+
+on:
+  workflow_dispatch: # GitHub web arayüzünden tek tıkla başlatabilmek için
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Install dependencies & PyInstaller
+      run: |
+        cd ManualKeyPointMarking
+        pip install fastapi uvicorn opencv-python pandas tifffile pyinstaller
+        pyinstaller --noconfirm --onedir --console --name "BalistikaMarker" --add-data "index.html;." main_exe.py
+
+    - name: Upload Zip Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: BalistikaMarker-Windows
+        path: ManualKeyPointMarking/dist/BalistikaMarker

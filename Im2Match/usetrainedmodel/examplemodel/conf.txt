@@ -1,0 +1,77 @@
+conf
+	istest: 0
+	randstate: 0
+	runid: 1
+	device: cuda
+	outputeachandeveryepoch: 10
+	deleteexistingoutfolder: False
+	epoch: 200
+	basedonaugmentation: 0
+	augmentationbaseconfig
+		rawpathid: 116
+		augid: 0
+		rawpath: ../dataset_offline/raw/Seleced_Sisters_raw_116/Seleced_Sisters_raw_9x19_116/evidence_list/
+		preparedpath: ../dataset_offline/prepared/0/
+		inpfiletypes: ['pq.tiff']
+		outfiletypes: []
+		numofaug: 2
+		centercroptype: firepin
+		includeejector: True
+		rotate: 180
+		scale: 0
+		multip: 0.2
+		multipglobally: False
+		zerooutoutsideofmarks: True
+		inpshape: (6, 512, 512)
+		outshape: None
+		metalen: 5
+	folder
+		root: ../results/
+		runid: 1
+	dataset
+		withmeta: True
+		metadf: ../dataset_offline/prepared/0/metadata.pkl
+		sistersdf: ../dataset_offline/prepared/0/sisters.pkl
+		sistercouples: ../dataset_offline/prepared/0/sistercouples.pkl
+		imgdf: ../dataset_offline/prepared/0/auglog.pkl
+		numofimforsinglecase: 3
+		inputpath: ../dataset_offline/prepared/0/inps/
+		includeejector: True
+		inpshape: [6, 512, 512]
+		numofdata: None
+		rand: 0
+		trainpercent: 0.8
+		validationpercent: 0.5
+		device: cuda
+		batch: 64
+	model
+		device: cuda
+		rand: 0
+		inshape: [6, 512, 512]
+		withmeta: True
+		outembeddinglen: 32
+		dropoutp: 0.25
+		usebatchnorm: True
+		activation: relu
+		convdepth: 4
+		channelmul: 8
+		channelmulbase: 2
+		convparams
+			kernel: 5
+			stride: 2
+			padding: 2
+			dilation: 1
+		maxpoolparams
+			kernel: 2
+			stride: 2
+			padding: 0
+			dilation: 1
+		fcinplen: 261
+		metalen: 5
+		fcdepth: 2
+	loss
+		distance: cosine
+		margin: 0.2
+	optim
+		type: adam
+		lr: 0.001
